@@ -1,0 +1,11 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "animatio_dev:item/robot_statue",
+    "model": {
+      "type": "animatio:gltf",
+      "model": "animatio_dev:robot",
+      "ambient": "idle"
+    }
+  }
+}

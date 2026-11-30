@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "animatio_dev",
+  "version": "1.0.0",
+  "name": "Animatio Dev",
+  "description": "Development entities, blocks, and showcase assets for Animatio.",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.denismasterherobrine.animatio.dev.AnimatioDev"
+    ],
+    "client": [
+      "dev.denismasterherobrine.animatio.dev.client.AnimatioDevClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": "*",
+    "fabric-api": "*",
+    "animatio": "*"
+  }
+}

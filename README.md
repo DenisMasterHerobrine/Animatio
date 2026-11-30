@@ -1,6 +1,6 @@
 # Animatio
 
-A glTF animation engine for NeoForge 1.21.1 that allows to load skinned models from `.glb` files, sequenced and parallel animations, cross-fades, blend spaces, events, bone attachments, material overrides with custom shaders and instanced GPU skinning.
+A glTF & Blockbench animation engine for **Minecraft 26.3 (Fabric)** on **Java 25** supporting skinned `.glb`/`.gltf` and `.bbmodel` models, sequenced and parallel animations, cross-fades, 1D/2D blend spaces, inverse kinematics (Two-Bone & FABRIK), events, bone attachments, material overrides, and multi-backend rendering across **OpenGL**, **Vulkan**, and **Iris shaderpacks**.
 
 ## Quick start
 
@@ -9,14 +9,15 @@ A glTF animation engine for NeoForge 1.21.1 that allows to load skinned models f
 2. Bind it and register a renderer:
 
 ```java
-// common code (mod constructor or common setup)
-AnimatioApi.bindModel(MY_NPC.get(), ResourceLocation.fromNamespaceAndPath("mymod", "npc"));
+// common code (ModInitializer)
+Identifier MODEL = Identifier.fromNamespaceAndPath("mymod", "npc");
+AnimatioApi.bindModel(MY_NPC, MODEL);
 
-// client: EntityRenderersEvent.RegisterRenderers
-event.registerEntityRenderer(MY_NPC.get(), GltfEntityRenderer::new);
+// client (ClientModInitializer)
+EntityRendererRegistry.register(MY_NPC, GltfEntityRenderer::new);
 ```
 
-3. Play animations from either side. Calls made on the server are synced to every client tracking the entity.
+3. Play animations or drive IK targets from either side. Calls made on the server are synced to every client tracking the entity.
 
 ```java
 static final AnimationRef JUMP = AnimationRef.of("jump"), FALL = AnimationRef.of("fall"), BLINK = AnimationRef.of("blink");
@@ -34,8 +35,9 @@ c.play(JUMP.thenWaitSecs(10).thenPlay(FALL).thenHoldLastFrame());
 | Compression | `KHR_draco_mesh_compression` (Draco geometry) and `KHR_texture_basisu` (KTX2 textures: Basis Universal ETC1S and UASTC, plus plain 8-bit KTX2, with Zstandard or ZLIB supercompression). Decoded in pure Java when the model loads. |
 | Morph targets | POSITION and NORMAL targets, default and per-node weights, `weights` animation channels, target names from `extras.targetNames` (Blender shape keys). Weights blend, cross-fade and layer like bones. `setMorphWeight("smile", 0.8f)` pins a target from code (synced). |
 | Cameras and lights | glTF cameras drive the player's view: `startCameraView` follows an animated camera node (position, rotation, roll, field of view), for cutscenes. `KHR_lights_punctual` lights brighten their own model and are available in world space for dynamic-light integrations. |
-| Players and runtime models | `AnimatioApi.setModel(entity, model)` gives any entity, players included, a glTF model at runtime (saved, synced). Players can also get one from a client-side choice, `bindModel(EntityType.PLAYER, …)` or a resource pack. Players keep vanilla first-person arms, name tags and `RenderPlayerEvent`s; a state driver plays locomotion, crouch, swim, elytra, ride, sleep, use-item, attack, hurt and death clips. |
+| Players and runtime models | `AnimatioApi.setModel(entity, model)` gives any entity, players included, a glTF model at runtime (saved via Fabric Data Attachments, synced). Players can also get one from a client-side choice, `bindModel(EntityTypes.PLAYER, …)` or a resource pack. Players keep vanilla first-person arms, name tags and avatar render layers; a state driver plays locomotion, crouch, swim, elytra, ride, sleep, use-item, attack, hurt and death clips. |
 | Look-at | A head bone follows where the entity looks (`"look"` in the definition), clamped, applied in model space. |
+| Inverse Kinematics (IK) | **Two-Bone Analytical** solver (`root → mid → end` with optional pole target) and **FABRIK** multi-bone chain solver (`2+` bones, configurable iterations & tolerance), blend weights, and synced parameter targets (`ik:<chain>:x/y/z/w`). Configurable via `*.anim.json` or `ModelConfig.ikTwoBone` / `ModelConfig.ikFabrik`. |
 | Sequences | `thenPlay`, `thenPlayFor`, `thenLoop`, `thenWaitSecs/Ticks`, `thenFire`, `thenHoldLastFrame`, `thenRepeat`; steps blend into each other. |
 | Parallel animations | Every `play` is an independent track. Later tracks override earlier ones only on the bones they animate (priority first, then play order). Bone masks and additive tracks are available through `PlayOptions`. |
 | Helpers | `pause/resume(anim)`, `pauseAll/resumeAll`, `stop(anim)`, `stopAll`, `reset`, `playAt(anim, secs)`, `isPlaying`, `isPaused`, `clipTime`, `setSpeed`, `setGlobalSpeed`, `crossFade`, and track-id overloads. |
@@ -43,14 +45,14 @@ c.play(JUMP.thenWaitSecs(10).thenPlay(FALL).thenHoldLastFrame());
 | Bone attachments | `GltfEntityRenderer.withAttachment(bone, …)`: held items, equipped items, vanilla armour pieces, capes, blocks, or any `BoneAttachment`. Named sockets (bone + offset) come from JSON or code. |
 | Transitions | A `stop(A)` + `play(B)` in the same tick, replaying the same key, or `crossFade` cross-fades without dipping to the rest pose. Durations come from the call, a pair table (JSON or code), or the default. |
 | Blend spaces | `BlendSpace1D` and `BlendSpace2D` (Delaunay, clamped to the hull), phase-synchronised, with optional parameter smoothing. Built-in client parameters: `speed`, `move_x`, `move_z`, `vertical_speed`, `on_ground`, `yaw_delta`, `health`. |
-| Materials and shaders | `MaterialOverride` per instance and material: texture, tint, emissive, hidden, custom shader plus 4 per-instance parameters. Shaders build on `#moj_import <animatio:skinning.glsl>`; `animatio:dissolve` is an example. |
-| Culling and GPU skinning | Frustum culling with bounds computed over every clip (and the reach of morph targets). Distant models update their pose at a reduced rate. Poses are evaluated on worker threads. Opaque materials are drawn with one instanced draw call per model part, with bones, morph weights and instance data in texture buffers. With a shader pack, models are skinned on the GPU by transform feedback and drawn through the pack's own programs. The CPU fallback batches by render type and skins in parallel. |
+| Materials and shaders | `MaterialOverride` per instance and material: texture, tint, emissive, hidden, custom shader plus 4 per-instance parameters. Shaders target GLSL 330 core (`renderpearl`); `#include` helpers live in `animatio:include/skinning.glsl`. |
+| Culling and skinning | Frustum culling with bounds computed over every clip (and morph reach). Distant models update poses at a reduced rate; poses evaluate in parallel on worker threads. Both **OpenGL** and **Vulkan** backends render seamlessly through batched parallel CPU skinning submitted via `SubmitNodeCollector`. With an **Iris** shader pack active on OpenGL, opaque and cutout parts switch automatically to GPU **transform feedback** skinning (including shadow passes and Iris entity attributes). |
 
-Animated objects: custom entities, block entities (`GltfBlockEntityRenderer`), items (`GltfItemRenderer`, with
-animation state per item stack), players, any entity given a model at runtime, and existing entity types replaced
-from a resource pack (see *Entity overrides*).
+Animated objects: custom entities (`GltfEntityRenderer`), block entities (`GltfBlockEntityRenderer`), items (`GltfItemRenderer` + `animatio:gltf` item model codec), players (`GltfPlayerRenderer`), any entity given a model at runtime, and existing entity types replaced from a resource pack (see *Entity overrides*).
 
-## Package layout
+## Module & package layout
+
+The workspace is split into a pure Java 25 `:core` module (zero Minecraft imports) and the `:fabric` Minecraft 26.3 mod module (`main`, `client`, `dev`, `gametest`):
 
 | Package | Contents |
 |---|---|
@@ -59,11 +61,12 @@ from a resource pack (see *Entity overrides*).
 | `api.playback` | `PlayOptions`, `TransitionConfig`, `TransitionTable`, `Easing`, `BoneMask` |
 | `api.event` | `AnimationEvent`, `Events` (built-in events), `EventContext`, `EventMarker` |
 | `api.material` | `MaterialOverride` |
+| `anim.ik` | `IkChainConfig`, `TwoBoneIkSolver`, `FabrikIkSolver`, `IkApplier` |
 | `anim.model` | Skeleton, clips and keyframe sampling, poses, `AnimationSet` (per-model data) |
 | `anim.runtime` | The controller implementation, tracks and the sync commands |
 | `anim.math` | Matrix, quaternion and Delaunay helpers |
-| `client.*` | Renderers (`entity`, `blockentity`, `item`), `attach` (bone attachments), `render` (CPU and GPU paths), `model`, `override` |
-| `gltf`, `data`, `event`, `net`, `common` | glTF parser, JSON definitions, event types, networking, attachment/ticking/sync glue |
+| `client.*` | Renderers (`entity`, `blockentity`, `player`, `item`), `attach` (bone attachments), `render` (`CpuSkinner`, `gpu`, `gl/FeedbackSkinner`), `model`, `override` |
+| `gltf`, `data`, `event`, `net`, `common` | glTF parser, JSON definitions, event types, Fabric networking (`PayloadTypeRegistry` / `ServerPlayNetworking`), attachment/ticking/sync glue |
 
 ## API tour
 
@@ -95,7 +98,13 @@ AnimationRef STEP_WALK = AnimationRef.of("walk").looping()
 // model-level configuration in code (wins over JSON; call from common code)
 AnimatioApi.configureModel(MODEL, m -> m.loop("idle", true)
         .transition(FALL, GET_UP, TransitionConfig.of(0.3f))
-        .socket("right_hand", "hand_r", new Matrix4f().translate(0, 0.05f, 0)));
+        .socket("right_hand", "hand_r", new Matrix4f().translate(0, 0.05f, 0))
+        .ikTwoBone("arm_r", "torso", "arm_r", "hand_r", new Vector3f(-0.5f, 1f, -0.5f), 1f));
+
+// drive IK at runtime (synced from server to tracking clients)
+c.setIkTarget("arm_r", -0.75f, 1.75f, 0.55f);
+c.setIkWeight("arm_r", 0.9f);
+c.clearIkTarget("arm_r");
 ```
 
 Morph targets, runtime models, cameras and item stacks:
@@ -104,7 +113,7 @@ Morph targets, runtime models, cameras and item stacks:
 c.setMorphWeight("smile", 0.8f);                  // a shape key, by name (or "<node>/<target>"); synced from the server
 c.clearMorphWeight("smile");                      // back to what the animations say
 
-AnimatioApi.setModel(serverPlayer, ResourceLocation.fromNamespaceAndPath("mymod", "knight")); // any entity; null resets
+AnimatioApi.setModel(serverPlayer, Identifier.fromNamespaceAndPath("mymod", "knight")); // any entity; null resets
 AnimatioApi.startCameraView(serverPlayer, cutsceneEntity, "Camera");  // look through a glTF camera node
 AnimatioApi.stopCameraView(serverPlayer);
 
@@ -117,7 +126,8 @@ Client-only API (`AnimatioClientApi`):
 AnimatioClientApi.setMaterialOverride(entity, MaterialOverride.none().withTint(1f, 0.4f, 0.4f, 1f));
 AnimatioClientApi.setMaterialOverride(entity, "body",
         MaterialOverride.none().withShader(GpuShaders.DISSOLVE).withParams(progress, 1f, 0.5f, 0.1f));
-AnimatioClientApi.registerShader(ResourceLocation.fromNamespaceAndPath("mymod", "hologram"));
+AnimatioClientApi.registerShader(Identifier.fromNamespaceAndPath("mymod", "hologram"));
+AnimatioClientApi.setIkTargetWorld(entity, "arm_r", worldX, worldY, worldZ); // converts world pos to model space
 
 AnimatioClientApi.setPlayerModel(playerUuid, model);          // this client only (cosmetics, previews)
 AnimatioClientApi.startCameraView(entity, "Camera");          // client-side cutscene
@@ -149,6 +159,10 @@ Optional file next to the model. Everything in it is optional:
   },
   "transitions": { "default": 0.2, "pairs": [ { "from": "fall", "to": "get_up", "duration": 0.35, "easing": "ease_in_out" } ] },
   "sockets": { "right_hand": { "bone": "hand_r", "offset": [0, 0.05, 0], "rotation": [0, 0, 0], "scale": 1 } },
+  "ik": {
+    "arm_r": { "type": "two_bone", "bones": ["torso", "arm_r", "hand_r"], "pole": [-0.5, 1, -0.5], "weight": 1 },
+    "tail": { "type": "fabrik", "bones": ["tail_0", "tail_1", "tail_2", "tail_3"], "max_iterations": 12, "tolerance": 0.001 }
+  },
   "materials": { "eyes": { "render_type": "emissive" }, "glass": { "render_type": "translucent" },
                  "skin": { "texture": "mymod:textures/entity/npc_alt.png", "shader": "mymod:hologram", "tint": [1, 1, 1, 1] } },
   "render": { "scale": 1, "offset": [0, 0, 0], "rotation": [0, 0, 0], "shadow_radius": 0.5,
@@ -252,11 +266,12 @@ Times are whole frames, including vanilla's per-entity work, so they vary by 10�
 
 The unbatched CPU path (immediate writes, as used with glowing outlines and in GUIs) is dominated by vanilla's per-entity buffer switching. Steadier per-model costs: evaluating a pose takes about 2.8 µs (debug robot, before 3.1) and 13 µs (heavy robot, before 16), and skinning plus writing the heavy robot's vertices on the CPU takes about 16 µs per instance on one thread (before 21.5).
 
-Client settings (`config/animatio-client.toml`):
+Client settings (`config/animatio-client.json`):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `gpuSkinning` | `true` | GPU skinning: instanced batches, or transform feedback while a shader pack is active. |
+| `gpuSkinning` | `true` | Enables OpenGL transform-feedback skinning while an Iris shader pack is active. |
+| `forceFeedbackSkinning` | `false` | Forces the OpenGL transform-feedback path when on OpenGL without an Iris pack. |
 | `parallelPoses` | `true` | Evaluate visible poses on worker threads while terrain renders. |
 | `batchCpuPath` | `true` | Batch and parallelise the CPU path during world rendering. |
 | `workerThreads` | `-1` | Workers for poses and CPU skinning: `-1` = half the cores (max 8), `0` = none. |
@@ -267,17 +282,18 @@ runs, and that cost is vanilla's.
 
 ## Development
 
-Gradle needs JDK 21.
+Gradle needs **JDK 25** (Minecraft 26.3 + Fabric Loom 1.19.6).
 
 | Task | What |
 |---|---|
-| `./gradlew test` | Unit tests: parser, sampling (the flattened sampler against per-channel sampling), sequences, layering, cross-fades, blend spaces, events, replication, network codecs, morph targets, cameras, lights, look-at, Draco (against the uncompressed model) and KTX2 (ETC1S and UASTC against the lossless image). |
-| `./gradlew runGameTestServer` | Server-side integration tests with the dev robot (model loading from mod files, sync snapshot, timing, runtime models). |
-| `./gradlew runAutotestClient` | Unattended client run. It creates a flat world, takes screenshots (instanced GPU, CPU, transform feedback, morph targets, dissolve, held items, a player drawn with the robot model, the view through a model camera) into `run/screenshots/`, benchmarks GPU/CPU paths with serial vs parallel poses, and quits. `-PperfCount=1000` sets the robot count; `-PheavyRobots=true` uses the 59-bone variant. Results go to `run/logs/latest.log` (`PERF` lines). |
-| `./gradlew runIrisAutotestClient` | The same with Iris, Sodium and the test shader pack, in the separate game directory `run-iris` (not in git): put the Iris and Sodium NeoForge 1.21.1 jars in `run-iris/mods` and select `AnimatioTest` in `run-iris/config/iris.properties`. The pack in `src/dev/shaderpacks/AnimatioTest` is copied in before the run; it shades entities normally and casts shadows. The run then turns the pack off (instanced GPU path with Iris and Sodium loaded) and on again, and ends with the pack's `DEBUG_VIEW` option on for two screenshots (`animatio_autotest_iris_debug_gpu/cpu.png`): false-colour stripes of id tint, tangent direction, and mid-texture-coordinate distance with an id code, to compare what the GPU and CPU paths give the pack. These stripes are intentional, not a rendering glitch. |
-| `./gradlew test -PincludeBenchmarks --tests "*Benchmark*" -i` | Single-thread throughput of the CPU skinning kernel. |
-| `./gradlew runClient` | Normal dev client with the `animatio_dev` content. |
-| `./gradlew generateDebugRobot` | Regenerates the dev robot models (normal and 59-bone heavy) and the GameTest structure. |
+| `./gradlew :core:test :fabric:test` | Unit tests across `:core` and `:fabric`: parser, flattened sampler, sequences, layering, cross-fades, blend spaces, events, IK solvers (Two-Bone & FABRIK), replication, network codecs, morph targets, cameras, lights, look-at, Draco and KTX2. |
+| `./gradlew :fabric:runClientGameTest -PanimatioBackend=opengl` | Client + integrated-server Fabric GameTest (`fabric-client-gametest-api-v1`) on OpenGL: verifies server/client sync, attachments, morphs, Husk override, Two-Bone IK, player model, camera view, and writes screenshots. |
+| `./gradlew :fabric:runClientGameTest -PanimatioBackend=vulkan` | Same end-to-end client GameTest running on the Minecraft 26.3 **Vulkan** backend. |
+| `./gradlew :fabric:runClientGameTest -PanimatioBackend=opengl -PanimatioMode=iris -PirisTest=true` | Same client GameTest with **Iris 1.11.7 + Sodium 0.9.2 + `AnimatioTest` shader pack** (casts real-time shadows via OpenGL Transform Feedback). |
+| `./gradlew :core:test -PincludeBenchmarks --tests "*IkBenchmark*" -i` | Throughput benchmark for Two-Bone Analytical & FABRIK IK solvers. |
+| `./gradlew :fabric:test -PincludeBenchmarks --tests "*SkinKernelBenchmark*" -i` | Single-thread throughput of the CPU skinning kernel. |
+| `./gradlew :fabric:runDevClient` | Normal dev client with `animatio_dev` content (`robot`, `monke`, `robot_statue`, `/animatio`, `/animatio_dev testall`, `/animatio_dev ik ...`, `/animatio_dev monke ...`). |
+| `./gradlew :fabric:runServer` | Dedicated Fabric 26.3 server smoke run. |
 
 ## Limitations
 

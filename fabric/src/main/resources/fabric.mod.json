@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "animatio",
+  "version": "${version}",
+  "name": "Animatio",
+  "description": "glTF animation engine: skinned models, sequenced and parallel animations, blend spaces, cross-fades, events, bone attachments, inverse kinematics and shader-pack support.",
+  "authors": [
+    "DenisMasterHerobrine"
+  ],
+  "license": "GPL-3.0-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.denismasterherobrine.animatio.Animatio"
+    ],
+    "client": [
+      "dev.denismasterherobrine.animatio.client.AnimatioClient"
+    ]
+  },
+  "mixins": [
+    "animatio.mixins.json",
+    {
+      "config": "animatio.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

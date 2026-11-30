@@ -1,0 +1,158 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+base {
+    archivesName = "${mod_id}-fabric"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+def animatioBackend = providers.gradleProperty('animatioBackend').getOrElse('default')
+def animatioMode = providers.gradleProperty('animatioMode').getOrElse('auto')
+def irisTest = providers.gradleProperty('irisTest').getOrElse('false').toBoolean()
+
+sourceSets {
+    dev
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        animatio {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+        animatio_dev {
+            sourceSet sourceSets.dev
+        }
+    }
+
+    runs {
+        devClient {
+            client()
+            ideConfigGenerated false
+            name = 'Dev Client'
+            source sourceSets.dev
+        }
+    }
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = 'animatio-gametest'
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
+    }
+}
+
+loom.runs.named('clientGameTest') {
+    vmArg "-Danimatio.test.mode=${animatioMode}"
+    vmArg "-Danimatio.dev.heavyRobots=${providers.gradleProperty('heavyRobots').getOrElse('false')}"
+    if (animatioBackend != 'default') {
+        programArgs '--graphicsBackend', animatioBackend
+    }
+}
+
+sourceSets.named('dev') {
+    compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.client.compileClasspath + sourceSets.client.output
+    runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output + sourceSets.client.runtimeClasspath + sourceSets.client.output
+}
+
+sourceSets.named('gametest') {
+    compileClasspath += sourceSets.dev.compileClasspath + sourceSets.dev.output
+    runtimeClasspath += sourceSets.dev.runtimeClasspath + sourceSets.dev.output
+}
+
+evaluationDependsOn(':core')
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    implementation project(':core')
+    include "org.jmonkeyengine:drako:${drako_version}"
+    include "io.airlift:aircompressor:${aircompressor_version}"
+
+    testImplementation rootProject.findProject(':core').sourceSets.test.output
+    testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: project.version
+    }
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform {
+        if (!providers.gradleProperty('includeBenchmarks').isPresent()) {
+            excludeTags 'benchmark'
+        }
+    }
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
+
+tasks.register('syncIrisGameTest') {
+    doLast {
+        def runDir = file('build/run/clientGameTest')
+        copy {
+            from 'dev-mods'
+            into new File(runDir, 'mods')
+        }
+        copy {
+            from 'src/dev/shaderpacks/AnimatioTest'
+            into new File(runDir, 'shaderpacks/AnimatioTest')
+        }
+        def terrainDir = new File(runDir, 'shaderpacks/AnimatioTest/shaders')
+        new File(terrainDir, 'gbuffers_terrain.vsh').text = """#version 120
+varying vec2 texcoord;
+varying vec2 lmcoord;
+varying vec4 glcolor;
+void main() {
+    gl_Position = ftransform();
+    texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
+    lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
+    glcolor = gl_Color;
+}
+"""
+        new File(terrainDir, 'gbuffers_terrain.fsh').text = """#version 120
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+varying vec2 texcoord;
+varying vec2 lmcoord;
+varying vec4 glcolor;
+void main() {
+    vec4 color = texture2D(gtexture, texcoord) * glcolor;
+    if (color.a < 0.1) discard;
+    color *= texture2D(lightmap, lmcoord);
+/* DRAWBUFFERS:0 */
+    gl_FragData[0] = color;
+}
+"""
+        def cfg = new File(runDir, 'config')
+        cfg.mkdirs()
+        new File(cfg, 'iris.properties').text = "shaderPack=AnimatioTest\nenableShaders=true\n"
+    }
+}
+
+if (irisTest) {
+    tasks.matching { it.name == 'configureClientLaunch' || it.name == 'runClientGameTest' }.configureEach {
+        dependsOn 'syncIrisGameTest'
+    }
+    tasks.named('syncIrisGameTest') {
+        mustRunAfter 'deleteGameTestRunDir'
+    }
+}

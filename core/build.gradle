@@ -1,0 +1,42 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+base {
+    archivesName = "${mod_id}-core"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+dependencies {
+    api "org.joml:joml:${joml_version}"
+    api "com.google.code.gson:gson:${gson_version}"
+    api "it.unimi.dsi:fastutil:${fastutil_version}"
+    api "org.slf4j:slf4j-api:${slf4j_version}"
+    compileOnlyApi "org.jetbrains:annotations:${annotations_version}"
+
+    // Draco mesh decompression (KHR_draco_mesh_compression), pure Java, MIT
+    implementation "org.jmonkeyengine:drako:${drako_version}"
+    // Zstandard decompression for KTX2 supercompression (KHR_texture_basisu), pure Java, Apache 2.0
+    implementation "io.airlift:aircompressor:${aircompressor_version}"
+
+    testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testCompileOnly "org.jetbrains:annotations:${annotations_version}"
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform {
+        if (!providers.gradleProperty('includeBenchmarks').isPresent()) {
+            excludeTags 'benchmark'
+        }
+    }
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}

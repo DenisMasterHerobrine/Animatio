@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "animatio-gametest",
+  "version": "1.0.0",
+  "name": "Animatio Client GameTest",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "dev.denismasterherobrine.animatio.gametest.AnimatioClientGameTest"
+    ]
+  },
+  "depends": {
+    "animatio": "*",
+    "animatio_dev": "*",
+    "fabric-api": "*"
+  }
+}
